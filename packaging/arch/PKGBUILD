@@ -1,0 +1,68 @@
+# Maintainer: Your Name <you@example.com>
+#
+# Builds SmegVoice from this source tree (the PKGBUILD lives in packaging/arch).
+#   cd packaging/arch && makepkg -si
+
+pkgname=smegvoice
+pkgver=2.0.0
+pkgrel=1
+pkgdesc='Real-time voice changer for PipeWire: pitch, formants, robot, reverb and more'
+arch=('x86_64' 'aarch64')
+url='https://example.com/smegvoice'
+license=('LicenseRef-unknown')
+depends=(
+  'glibc'
+  'libgcc'
+  'hicolor-icon-theme'
+  'libpipewire'
+  'libxkbcommon'
+  'pipewire'
+  'wayland'
+)
+makedepends=('cargo' 'clang')
+optdepends=(
+  'pipewire-pulse: lets PulseAudio applications see the SmegVoice Microphone'
+  'qpwgraph: wire the virtual microphone by hand'
+  'vulkan-driver: GPU rendering (falls back to software rendering without it)'
+  'libxcursor: X11 sessions'
+  'libxi: X11 sessions'
+  'libxrandr: X11 sessions'
+)
+options=('!lto')
+source=()
+sha256sums=()
+
+# Top of the source tree, relative to this PKGBUILD.
+_srcroot="$startdir/../.."
+
+pkgver() {
+  sed -nE 's/^version = "([0-9.]+)"/\1/p' "$_srcroot/Cargo.toml" | head -n1
+}
+
+prepare() {
+  cd "$_srcroot"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_srcroot"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo build --frozen --release --workspace
+}
+
+check() {
+  cd "$_srcroot"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo test --frozen --release --workspace
+}
+
+package() {
+  install -Dm755 "$srcdir/target/release/smegvoice" "$pkgdir/usr/bin/smegvoice"
+  install -Dm755 "$srcdir/target/release/smegvoice-render" "$pkgdir/usr/bin/smegvoice-render"
+  install -Dm644 "$_srcroot/data/smegvoice.desktop" "$pkgdir/usr/share/applications/smegvoice.desktop"
+  install -Dm644 "$_srcroot/data/smegvoice.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/smegvoice.svg"
+  install -Dm644 "$_srcroot/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

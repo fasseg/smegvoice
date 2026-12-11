@@ -1,0 +1,14 @@
+[package]
+name = "smegvoice-dsp"
+description = "SmegVoice voice effect DSP library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "svdsp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "smegvoice-render"
+path = "src/bin/smegvoice-render.rs"

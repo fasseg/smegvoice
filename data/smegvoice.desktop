@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=SmegVoice
+GenericName=Voice Changer
+Comment=Real-time voice changer for PipeWire: pitch, formants, robot, reverb and more
+Exec=smegvoice
+Icon=smegvoice
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=voice;changer;pitch;microphone;pipewire;roleplay;
+StartupWMClass=smegvoice
+Actions=Bypass;Next;
+
+[Desktop Action Bypass]
+Name=Toggle bypass
+Exec=smegvoice --bypass toggle
+
+[Desktop Action Next]
+Name=Next voice
+Exec=smegvoice --next
