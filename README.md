@@ -23,7 +23,11 @@ cargo test --release --workspace   # DSP test-suite
 ./target/release/smegvoice
 ```
 
-Or as an Arch package: `cd packaging/arch && makepkg -si`.
+Or as an Arch package: `cd packaging/arch && makepkg -sic`. The `-c` deletes the build files
+afterwards.
+
+Debug builds are disabled to keep `target/` small, so `cargo build`, `run`, `test` and `check`
+all need `--release`.
 
 ## Using it
 
@@ -34,8 +38,36 @@ Or as an Arch package: `cd packaging/arch && makepkg -si`.
 4. Tick **Hear myself on** and pick where to hear it (e.g. your audio interface), or leave
    it on "System default". Use headphones, or you'll get feedback.
 
-Closing the window keeps SmegVoice running in the tray. Quit from the tray menu or with
-Ctrl+Q.
+Closing the window keeps SmegVoice running in the tray (you can change that in the
+settings). Quit from the tray menu or with Ctrl+Q.
+
+### Settings and themes
+
+**Settings** (top right, or Ctrl+,) has the theme, the interface size, and whether SmegVoice
+stays in the tray when you close the window or starts hidden there. Changes apply
+immediately.
+
+The built-in themes are *SmegVoice Dark*, *SmegVoice Light*, *Dungeon*, *Midnight* and *High
+Contrast*. *System* switches between the first two to match your desktop.
+
+To add your own, put a `.json` file in `~/.config/smegvoice/themes/` and reopen the
+settings:
+
+```json
+{
+  "name": "Deep Sea",
+  "background": "#06141f",
+  "text": "#d8ecf5",
+  "primary": "#1fa2c4",
+  "success": "#3fbf8f",
+  "warning": "#e8b93c",
+  "danger": "#e0564a"
+}
+```
+
+`background`, `text` and `primary` are required. `name` defaults to the file name, and the
+other colours to those of the built-in dark or light theme. The settings dialog shows what
+is wrong with a file it can't use.
 
 ### Bluetooth headsets
 
@@ -76,7 +108,7 @@ smegvoice --headless             # no window or tray at all; control it with the
 ```
 
 In the window: **Ctrl+B** toggles bypass, **Ctrl+M** toggles mute, and **Alt+↑/↓**
-switches voices.
+switches voices. **Ctrl+,** opens the settings and **Esc** closes them.
 
 ## Effects
 
@@ -135,3 +167,15 @@ crates/smegvoice/  PipeWire engine, iced UI, tray, remote control
 packaging/arch/    PKGBUILD
 docs/screenshots/  images used in this README
 ```
+
+## License
+
+Copyright (C) 2026 Frank Asseg
+
+SmegVoice is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version.
+
+It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
+[LICENSE](LICENSE) for the full text.

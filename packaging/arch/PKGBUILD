@@ -1,7 +1,7 @@
 # Maintainer: Your Name <you@example.com>
 #
 # Builds SmegVoice from this source tree (the PKGBUILD lives in packaging/arch).
-#   cd packaging/arch && makepkg -si
+#   cd packaging/arch && makepkg -sic
 
 pkgname=smegvoice
 pkgver=2.0.0
@@ -9,7 +9,7 @@ pkgrel=1
 pkgdesc='Real-time voice changer for PipeWire: pitch, formants, robot, reverb and more'
 arch=('x86_64' 'aarch64')
 url='https://example.com/smegvoice'
-license=('LicenseRef-unknown')
+license=('GPL-3.0-or-later')
 depends=(
   'glibc'
   'libgcc'
@@ -28,7 +28,7 @@ optdepends=(
   'libxi: X11 sessions'
   'libxrandr: X11 sessions'
 )
-options=('!lto')
+options=('!lto' '!debug')
 source=()
 sha256sums=()
 

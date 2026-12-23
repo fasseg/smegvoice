@@ -4,7 +4,9 @@ mod engine;
 mod events;
 mod icon;
 mod ipc;
+mod settings_dialog;
 mod store;
+mod theme;
 mod tray;
 mod ui;
 
@@ -131,6 +133,7 @@ fn main() -> std::process::ExitCode {
 
     // Restore state.
     let settings = store::Settings::load();
+    let start_hidden = settings.start_hidden;
     let control = svdsp::ChainControl::new();
     if settings.effects.is_empty() {
         if let Some(p) = svdsp::presets::find_builtin("Clean") {
@@ -160,7 +163,7 @@ fn main() -> std::process::ExitCode {
         settings,
         user: store::UserPresets::load(),
         tray,
-        hidden: cli.hidden || cli.headless,
+        hidden: cli.hidden || cli.headless || start_hidden,
         headless: cli.headless,
         startup_commands: cmds,
     }));
@@ -177,6 +180,7 @@ fn main() -> std::process::ExitCode {
     )
     .title(ui::App::title)
     .theme(ui::App::theme)
+    .scale_factor(ui::App::scale_factor)
     .subscription(ui::App::subscription)
     .run();
     ipc::cleanup();

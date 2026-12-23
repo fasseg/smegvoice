@@ -5,11 +5,14 @@ members = ["crates/svdsp", "crates/smegvoice"]
 [workspace.package]
 version = "2.0.0"
 edition = "2024"
-license = "LicenseRef-unknown"
+license = "GPL-3.0-or-later"
 
 [profile.release]
 lto = "thin"
 codegen-units = 4
 
-[profile.dev.package."*"]
-opt-level = 2
+# Debug builds are disabled: they need a second, larger copy of every dependency in target/.
+# Cargo has no switch for that, so this is an invalid value on purpose. rustc rejects it on
+# the first crate and shows the text.
+[profile.dev]
+strip = "debug builds are disabled, use --release"

@@ -41,6 +41,14 @@ pub struct Settings {
     pub output: Option<String>,
     pub monitor: bool,
     pub tray_hint_shown: bool,
+    /// Name of the UI theme, see `theme.rs`.
+    pub theme: String,
+    /// UI zoom factor, 1.0 = 100 %.
+    pub ui_scale: f32,
+    /// Closing the window keeps SmegVoice running in the tray.
+    pub close_to_tray: bool,
+    /// Start without a window, as with `--hidden`.
+    pub start_hidden: bool,
 }
 
 impl Default for Settings {
@@ -55,6 +63,10 @@ impl Default for Settings {
             output: None,
             monitor: false,
             tray_hint_shown: false,
+            theme: crate::theme::DEFAULT.into(),
+            ui_scale: 1.0,
+            close_to_tray: true,
+            start_hidden: false,
         }
     }
 }
@@ -187,6 +199,14 @@ mod tests {
             effects: vec![PresetEffect { id: "pitch".into(), params: vec![("pitch".into(), -3.0)] }],
         };
         assert_eq!(preset_from_json(&preset_to_json(&p)), Some(p));
+    }
+
+    #[test]
+    fn settings_from_older_versions_load() {
+        let s: Settings = serde_json::from_str(r#"{"preset": "Demon", "gain_db": 3.0, "monitor": true}"#).unwrap();
+        assert_eq!((s.preset.as_deref(), s.gain_db, s.monitor), (Some("Demon"), 3.0, true));
+        assert_eq!((s.theme.as_str(), s.ui_scale), (crate::theme::DEFAULT, 1.0));
+        assert!(s.close_to_tray && !s.start_hidden);
     }
 
     #[test]

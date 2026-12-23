@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use iced::alignment::Horizontal;
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{
-    Column, Row, button, checkbox, column, container, pick_list, progress_bar, row, scrollable, slider, space, text,
-    text_input,
+    Column, Row, button, checkbox, column, container, pick_list, progress_bar, responsive, row, scrollable, slider,
+    space, stack, text, text_input,
 };
 use iced::{Border, Color, Element, Fill, Length, Subscription, Task, Theme, window};
 use svdsp::presets::{self, Preset};
@@ -18,6 +18,7 @@ use svdsp::{Category, ChainControl, EffectControl, Scale};
 use crate::engine::{Engine, EngineState, RATE};
 use crate::events::{self, AppEvent, TrayAction};
 use crate::store::{self, Settings, UserPresets};
+use crate::theme::{Themes, quiet_button};
 
 pub struct Init {
     pub control: Arc<ChainControl>,
@@ -100,6 +101,13 @@ pub enum Message {
     SaveCancel,
     Delete,
     AllOff,
+    SettingsOpen,
+    SettingsClose,
+    SetTheme(String),
+    UiScale(f32),
+    CloseToTray(bool),
+    StartHidden(bool),
+    SystemTheme(iced::theme::Mode),
 }
 
 #[derive(Default)]
@@ -147,6 +155,12 @@ pub struct App {
     quitting: bool,
     /// Collapsed voice groups in the sidebar.
     collapsed: HashSet<String>,
+    themes: Themes,
+    /// The active theme, resolved from `settings.theme`.
+    theme: Theme,
+    /// The desktop's last known light/dark preference.
+    system_theme: iced::theme::Mode,
+    settings_open: bool,
 }
 
 fn open_window() -> (window::Id, Task<Message>) {
@@ -168,10 +182,16 @@ impl App {
     pub fn new(init: Init) -> (App, Task<Message>) {
         let current = init.settings.preset.clone();
         let modified = init.settings.modified;
+        let themes = Themes::load();
+        let system_theme = iced::theme::Mode::None;
         let mut app = App {
             control: init.control,
             engine_state: init.engine.shared.state(),
             engine: init.engine,
+            theme: themes.resolve(&init.settings.theme, system_theme),
+            themes,
+            system_theme,
+            settings_open: false,
             settings: init.settings,
             user: init.user,
             tray: init.tray,
@@ -203,7 +223,8 @@ impl App {
             app.window = Some(id);
             task
         };
-        (app, task)
+        // Ask before the window opens: iced forgets the desktop's preference when it does.
+        (app, iced::system::theme().map(Message::SystemTheme).chain(task))
     }
 
     pub fn title(&self, _id: window::Id) -> String {
@@ -214,17 +235,11 @@ impl App {
     }
 
     pub fn theme(&self, _id: window::Id) -> Theme {
-        Theme::custom(
-            "SmegVoice",
-            iced::theme::Palette {
-                background: Color::from_rgb8(0x1d, 0x1b, 0x26),
-                text: Color::from_rgb8(0xe8, 0xe6, 0xf0),
-                primary: Color::from_rgb8(0x8e, 0x44, 0xff),
-                success: Color::from_rgb8(0x2e, 0xcc, 0x71),
-                warning: Color::from_rgb8(0xf1, 0xc4, 0x0f),
-                danger: Color::from_rgb8(0xe7, 0x4c, 0x3c),
-            },
-        )
+        self.theme.clone()
+    }
+
+    pub fn scale_factor(&self, _id: window::Id) -> f32 {
+        self.settings.ui_scale.clamp(0.5, 2.0)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -234,6 +249,7 @@ impl App {
             keyboard::listen().map(Message::Key),
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
+            iced::system::theme_changes().map(Message::SystemTheme),
         ])
     }
 
@@ -253,7 +269,7 @@ impl App {
             Message::Key(ev) => return self.key(ev),
             Message::WindowOpened => {}
             Message::CloseRequested(id) => {
-                if self.tray.is_some() {
+                if self.tray.is_some() && self.settings.close_to_tray {
                     self.window = None;
                     if !self.settings.tray_hint_shown {
                         self.settings.tray_hint_shown = true;
@@ -334,6 +350,38 @@ impl App {
             Message::AllOff => {
                 self.apply_preset("Clean");
             }
+            Message::SettingsOpen => {
+                self.themes = Themes::load(); // pick up new and edited theme files
+                self.update_theme();
+                self.settings_open = true;
+                // Nothing has this id: takes the keyboard focus off the text fields behind the dialog.
+                return iced::widget::operation::focus("settings");
+            }
+            Message::SettingsClose => self.settings_open = false,
+            Message::SetTheme(name) => {
+                self.settings.theme = name;
+                self.update_theme();
+                self.mark_dirty();
+            }
+            Message::UiScale(scale) => {
+                self.settings.ui_scale = scale;
+                self.mark_dirty();
+            }
+            Message::CloseToTray(on) => {
+                self.settings.close_to_tray = on;
+                self.mark_dirty();
+            }
+            Message::StartHidden(on) => {
+                self.settings.start_hidden = on;
+                self.mark_dirty();
+            }
+            Message::SystemTheme(mode) => {
+                // iced also reports `None` whenever a window opens; keep what we know.
+                if mode != iced::theme::Mode::None {
+                    self.system_theme = mode;
+                    self.update_theme();
+                }
+            }
         }
         Task::none()
     }
@@ -369,6 +417,8 @@ impl App {
             Key::Character("b") if modifiers.command() => self.set_bypass(!self.control.bypass()),
             Key::Character("m") if modifiers.command() => self.set_mute(!self.control.mute()),
             Key::Character("q") if modifiers.command() => return self.quit(),
+            Key::Character(",") if modifiers.command() => return self.update(Message::SettingsOpen),
+            Key::Named(Named::Escape) => self.settings_open = false,
             Key::Named(Named::ArrowDown) if modifiers.alt() => self.step_preset(1),
             Key::Named(Named::ArrowUp) if modifiers.alt() => self.step_preset(-1),
             _ => {}
@@ -401,6 +451,7 @@ impl App {
             None => {
                 let (id, task) = open_window();
                 self.window = Some(id);
+                self.settings_open = false;
                 task
             }
         }
@@ -416,6 +467,10 @@ impl App {
 
     fn mark_dirty(&mut self) {
         self.dirty_since.get_or_insert_with(Instant::now);
+    }
+
+    fn update_theme(&mut self) {
+        self.theme = self.themes.resolve(&self.settings.theme, self.system_theme);
     }
 
     fn edited(&mut self) {
@@ -680,7 +735,10 @@ impl App {
         body = body
             .push(row![self.preset_panel(), self.effects_panel()].spacing(12).height(Fill))
             .push(text(self.status_line()).size(13));
-        body.into()
+        let dialog = self.settings_open.then(|| {
+            crate::settings_dialog::view(&self.settings, &self.themes, self.system_theme, self.tray.is_some())
+        });
+        stack![body, dialog].width(Fill).height(Fill).into()
     }
 
     fn input_choices(&self) -> (Vec<InputChoice>, InputChoice) {
@@ -706,12 +764,13 @@ impl App {
             pick_list(outputs, Some(output), Message::Output).width(Fill),
             button(text(if bypass { "BYPASSED" } else { "Bypass" }).align_x(Horizontal::Center))
                 .width(110)
-                .style(if bypass { button::danger } else { button::secondary })
+                .style(if bypass { button::danger } else { quiet_button })
                 .on_press(Message::Bypass(!bypass)),
             button(text(if mute { "MUTED" } else { "Mute" }).align_x(Horizontal::Center))
                 .width(90)
-                .style(if mute { button::danger } else { button::secondary })
+                .style(if mute { button::danger } else { quiet_button })
                 .on_press(Message::Mute(!mute)),
+            button("Settings").style(quiet_button).on_press(Message::SettingsOpen),
         ]
         .spacing(10)
         .align_y(iced::Alignment::Center);
@@ -785,7 +844,7 @@ impl App {
             self.current.as_deref().unwrap_or("custom"),
             if self.modified && self.current.is_some() { " (modified)" } else { "" }
         );
-        s += "  ·  Ctrl+B bypass · Ctrl+M mute · Alt+↑/↓ switch voice";
+        s += "  ·  Ctrl+B bypass · Ctrl+M mute · Alt+↑/↓ switch voice · Ctrl+, settings";
         s
     }
 
@@ -839,7 +898,7 @@ impl App {
                     .on_submit(Message::SaveConfirm),
                 row![
                     button("Save").style(button::primary).on_press(Message::SaveConfirm),
-                    button("Cancel").style(button::secondary).on_press(Message::SaveCancel)
+                    button("Cancel").style(quiet_button).on_press(Message::SaveCancel)
                 ]
                 .spacing(6)
             ]
@@ -856,7 +915,7 @@ impl App {
                 .spacing(6),
                 button(text("All effects off").align_x(Horizontal::Center))
                     .width(Fill)
-                    .style(button::secondary)
+                    .style(quiet_button)
                     .on_press(Message::AllOff),
             ]
             .spacing(6)
@@ -886,31 +945,32 @@ impl App {
             let n = self.control.effects.iter().filter(|e| e.info().category == c && e.enabled()).count();
             let label = if n > 0 { format!("{} ({n})", c.name()) } else { c.name().to_string() };
             button(text(label))
-                .style(if self.tab == c { button::primary } else { button::secondary })
+                .style(if self.tab == c { button::primary } else { quiet_button })
                 .on_press(Message::Tab(c))
                 .into()
         }))
-        .spacing(6);
+        .spacing(6)
+        .wrap();
 
-        let cards: Vec<Element<'_, Message>> = self
-            .control
-            .effects
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.info().category == self.tab)
-            .map(|(i, e)| effect_card(i, e))
-            .collect();
+        // Small windows and large interface sizes leave no room for sliders in two columns.
+        let grid = responsive(|size| self.effect_grid(if size.width < 640.0 { 1 } else { 2 }));
+
+        column![text(chain).size(14), tabs, grid].spacing(10).width(Fill).into()
+    }
+
+    /// The effect cards of the current tab.
+    fn effect_grid(&self, columns: usize) -> Element<'_, Message> {
+        let effects: Vec<_> =
+            self.control.effects.iter().enumerate().filter(|(_, e)| e.info().category == self.tab).collect();
         let mut grid = Column::new().spacing(10);
-        let mut it = cards.into_iter();
-        while let Some(a) = it.next() {
-            let b: Element<'_, Message> = it.next().unwrap_or_else(|| space().width(Fill).into());
-            grid = grid.push(row![a, b].spacing(10));
+        for effects in effects.chunks(columns) {
+            let mut line = Row::with_children(effects.iter().map(|(i, e)| effect_card(*i, e))).spacing(10);
+            for _ in effects.len()..columns {
+                line = line.push(space().width(Fill));
+            }
+            grid = grid.push(line);
         }
-
-        column![text(chain).size(14), tabs, scrollable(grid.padding(iced::Padding::ZERO.right(12))).height(Fill)]
-            .spacing(10)
-            .width(Fill)
-            .into()
+        scrollable(grid.padding(iced::Padding::ZERO.right(12))).height(Fill).into()
     }
 }
 
@@ -1013,7 +1073,7 @@ fn effect_card(index: usize, fx: &Arc<EffectControl>) -> Element<'_, Message> {
         );
     }
 
-    container(column![header, text(info.description).size(13).style(text::secondary), params].spacing(6))
+    container(column![header, text(info.description).size(13).style(crate::theme::muted), params].spacing(6))
         .padding(12)
         .width(Fill)
         .style(move |theme: &Theme| {
@@ -1022,7 +1082,7 @@ fn effect_card(index: usize, fx: &Arc<EffectControl>) -> Element<'_, Message> {
                 background: Some(if enabled { p.background.weak.color } else { p.background.base.color }.into()),
                 border: Border {
                     radius: 8.0.into(),
-                    width: if enabled { 2.0 } else { 1.0 },
+                    width: 1.0,
                     color: if enabled { p.primary.base.color } else { p.background.strong.color },
                 },
                 ..Default::default()
@@ -1061,41 +1121,71 @@ fn choices(
 mod tests {
     use super::*;
 
-    /// Renders the UI headlessly to $SV_SHOT_DIR/<name>.png (run with --ignored).
+    const SIZE: iced::Size = iced::Size::new(1180.0, 800.0);
+
+    fn app(voice: &str) -> App {
+        let control = ChainControl::new();
+        let engine = Engine::start(control.clone(), None, None, false, Arc::new(|| {}));
+        std::thread::sleep(Duration::from_millis(1500)); // let the engine connect
+        let (mut app, _) = App::new(Init {
+            control,
+            engine,
+            settings: Settings::default(),
+            user: UserPresets::default(),
+            tray: None,
+            hidden: true,
+            headless: true,
+            startup_commands: vec![format!("voice {voice}")],
+        });
+        app.engine_state = app.engine.shared.state();
+        for _ in 0..10 {
+            app.meter_in.push(0.3);
+            app.meter_out.push(0.25);
+        }
+        app
+    }
+
+    /// Renders the window to $SV_SHOT_DIR/<name>.png.
+    fn shoot(app: &App, size: iced::Size, name: &str) {
+        let dir = std::env::var("SV_SHOT_DIR").unwrap_or_else(|_| "/tmp".into());
+        let path = format!("{dir}/{name}");
+        let _ = std::fs::remove_file(format!("{path}.png"));
+        let id = window::Id::unique();
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view(id));
+        sim.snapshot(&app.theme(id)).unwrap().matches_image(&path).unwrap();
+    }
+
+    /// The README screenshots (run with --ignored).
     #[test]
     #[ignore]
     fn screenshot() {
-        let dir = std::env::var("SV_SHOT_DIR").unwrap_or_else(|_| "/tmp".into());
         for (voice, tab, name) in [("Demon", Category::Voice, "ui-demon"), ("Ghost", Category::Space, "ui-ghost"), ("Haunted Radio", Category::Character, "ui-radio")] {
-            let control = ChainControl::new();
-            let engine = Engine::start(control.clone(), None, None, false, Arc::new(|| {}));
-            std::thread::sleep(Duration::from_millis(1500)); // let the engine connect
-            let (mut app, _) = App::new(Init {
-                control,
-                engine,
-                settings: Settings::default(),
-                user: UserPresets::default(),
-                tray: None,
-                hidden: true,
-                headless: true,
-                startup_commands: vec![format!("voice {voice}")],
-            });
-            app.engine_state = app.engine.shared.state();
+            let mut app = app(voice);
             app.tab = tab;
-            for _ in 0..10 {
-                app.meter_in.push(0.3);
-                app.meter_out.push(0.25);
-            }
-            let theme = app.theme(window::Id::unique());
-            let path = format!("{dir}/{name}");
-            let _ = std::fs::remove_file(format!("{path}.png"));
-            let mut sim = iced_test::Simulator::with_size(
-                iced::Settings::default(),
-                iced::Size::new(1180.0, 800.0),
-                app.view(window::Id::unique()),
-            );
-            sim.snapshot(&theme).unwrap().matches_image(&path).unwrap();
+            shoot(&app, SIZE, name);
         }
+    }
+
+    /// Every theme, with and without the settings dialog (run with --ignored).
+    #[test]
+    #[ignore]
+    fn screenshot_themes() {
+        let mut app = app("Demon");
+        let names: Vec<String> = app.themes.list.iter().map(|t| t.name.clone()).collect();
+        for name in names {
+            let file = name.to_lowercase().replace(' ', "-");
+            let _ = app.update(Message::SetTheme(name));
+            shoot(&app, SIZE, &format!("theme-{file}"));
+            let _ = app.update(Message::SettingsOpen);
+            shoot(&app, SIZE, &format!("settings-{file}"));
+            let _ = app.update(Message::SettingsClose);
+        }
+        // The default and the smallest window at the largest interface size.
+        let small = iced::Size::new(860.0 / 1.5, 560.0 / 1.5);
+        shoot(&app, iced::Size::new(SIZE.width / 1.5, SIZE.height / 1.5), "scaled");
+        shoot(&app, small, "scaled-small");
+        let _ = app.update(Message::SettingsOpen);
+        shoot(&app, small, "settings-small");
     }
 
     #[test]
