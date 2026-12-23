@@ -3,6 +3,8 @@
 A native, real-time voice changer for Linux/PipeWire, written in Rust with an
 [iced](https://iced.rs) UI. It's made for fun and for role-playing.
 
+![SmegVoice with the "Demon" voice selected: voices on the left, the Pitch & Voice effects on the right](docs/screenshots/demon.png)
+
 SmegVoice listens to your microphone, runs your voice through an effect chain and
 publishes the result as a virtual microphone called **"SmegVoice Microphone"**.
 Select it as the input device in Discord, your game, OBS, etc., or wire it by hand in
@@ -78,7 +80,12 @@ switches voices.
 
 ## Effects
 
-Effects always run in a fixed, sensible order:
+| "Ghost" on the *Space & Time* tab | "Haunted Radio" on the *Character* tab |
+|---|---|
+| ![The Space & Time tab with Echo and Reverb switched on](docs/screenshots/ghost.png) | ![The Character tab with its effect cards](docs/screenshots/haunted-radio.png) |
+
+The line above the tabs shows the active signal chain, and each tab shows how many of its
+effects are switched on. Effects always run in a fixed, sensible order:
 
 | Tab | Effects |
 |---|---|
@@ -126,4 +133,5 @@ smegvoice-render -s pitch.pitch=-7 -s reverb.mix=40 in.wav out.wav
 crates/svdsp/      dependency-free DSP: effects, chain, presets, WAV I/O, smegvoice-render, tests
 crates/smegvoice/  PipeWire engine, iced UI, tray, remote control
 packaging/arch/    PKGBUILD
+docs/screenshots/  images used in this README
 ```
